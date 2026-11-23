@@ -26,6 +26,7 @@ import AdminCommunications from './pages/Admin/AdminCommunications';
 import ActivateAccount from './pages/Auth/ActivateAccount';
 import OperatorSignIn from './pages/Auth/OperatorSignIn';
 import ProofUploadPage from './pages/Operator/ProofUploadPage';
+import OperatorProofsPage from './pages/Operator/OperatorProofsPage';
 import ProofsViewerPage from './pages/Operator/ProofsViewerPage';
 import { hasCompany1868657UploadAccess, isCompany1868657ParentViewer } from './utils/operatorAccess';
 
@@ -151,6 +152,12 @@ const App: React.FC = () => {
           <Route path="/operator/upload" element={
             <OperatorRoute>
               <ProofUploadPage />
+            </OperatorRoute>
+          } />
+
+          <Route path="/operator/proofs" element={
+            <OperatorRoute>
+              <OperatorProofsPage />
             </OperatorRoute>
           } />
 

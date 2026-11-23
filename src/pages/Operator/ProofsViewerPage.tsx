@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Edit2,
   Trash2,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -37,6 +38,11 @@ import {
   TARGET_COMPANY_ID,
   uploadProofBlob,
 } from '../../utils/operatorAccess';
+import {
+  buildSubcustomerSummaries,
+  exportDetailedProofsCsv,
+  exportSubcustomerSummaryCsv,
+} from '../../utils/proofExport';
 import LoadingScreen from '../../components/LoadingScreen';
 import ExtrasReportPanel from '../../components/ExtrasReportPanel';
 import { normalizeExtrasRecord } from '../../utils/extrasReport';
@@ -441,6 +447,46 @@ const ProofsViewerPage: React.FC = () => {
               <span>{showExtrasReport ? 'Hide Extras Report' : 'Extras Report & Export'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => exportSubcustomerSummaryCsv(buildSubcustomerSummaries(filteredProofs))}
+            disabled={filteredProofs.length === 0}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontWeight: 600,
+              cursor: filteredProofs.length === 0 ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <FileSpreadsheet size={16} />
+            <span>Per-Subcustomer CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => exportDetailedProofsCsv(filteredProofs)}
+            disabled={filteredProofs.length === 0}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#0f172a',
+              fontWeight: 600,
+              cursor: filteredProofs.length === 0 ? 'not-allowed' : 'pointer',
+            }}
+          >
+            <Download size={16} />
+            <span>Detailed CSV</span>
+          </button>
           <button
             type="button"
             onClick={fetchProofs}

@@ -443,14 +443,22 @@ const ProofUploadPage: React.FC = () => {
           </div>
 
           <div className="proof-topbar-actions">
-            {canViewProofs && (
+            <button
+              type="button"
+              className="proof-nav-btn"
+              onClick={() => navigate('/operator/proofs')}
+            >
+              <Eye size={15} />
+              <span>View &amp; Extract Proofs</span>
+            </button>
+            {canViewProofs && userData?.role !== 'operator' && (
               <button
                 type="button"
                 className="proof-nav-btn"
                 onClick={() => navigate('/proofs')}
               >
                 <Eye size={15} />
-                <span>View Proofs</span>
+                <span>Parent Portal</span>
               </button>
             )}
             {(isAdmin || (userData && userData.role !== 'operator')) && (

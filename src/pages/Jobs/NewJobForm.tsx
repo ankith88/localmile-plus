@@ -29,6 +29,7 @@ import { httpsCallable } from 'firebase/functions';
 import CustomDatePicker from '../../components/CustomDatePicker';
 import CustomTimePicker from '../../components/CustomTimePicker';
 import { getDisplayServiceName } from '../../utils/serviceHelpers';
+import { isCustomerStatusActive } from '../../utils/companyFilters';
 
 type ServiceType = 'site-to-lpo' | 'lpo-to-site' | 'round-trip' | 'site-to-australia post' | 'australia post-to-site' | string;
 type BillingOption = 'customer' | 'lpo';
@@ -803,7 +804,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       billing: (c.billing || prev.billing) as BillingOption,
       jobType: (c.jobtype || c.jobType || prev.jobType) as 'one-off' | 'scheduled'
     }));
-    setCustomerStatus(c.status || "Active");
+    setCustomerStatus(c.status || c.customerStatus || "Active");
     setSearchResults([]);
   };
 
@@ -1042,7 +1043,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
         }
 
         // T&C Compliance Check
-        if (isExistingCustomer && customerStatus !== "Active") {
+        if (isExistingCustomer && !isCustomerStatusActive(customerStatus)) {
           setValidationError(`This customer (${formData.customer.company}) is still Awaiting T&C acceptance. You cannot proceed until their status is changed to Active.`);
           return;
         }
@@ -1629,7 +1630,8 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
           );
           const custSnap = await getDocs(custQ);
           if (!custSnap.empty) {
-            currentCustomerStatus = custSnap.docs[0].data().status || "Active";
+            const custData = custSnap.docs[0].data();
+            currentCustomerStatus = custData.status || custData.customerStatus || "Active";
             setCustomerStatus(currentCustomerStatus);
           }
         } catch (e) {
@@ -1640,7 +1642,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       let finalRequestId = requestId;
       const isActuallyActive = userData?.role === 'customer' 
         ? true 
-        : ((isExistingCustomer && currentCustomerStatus === 'Active') || (!isExistingCustomer && formData.billing === 'lpo'));
+        : ((isExistingCustomer && isCustomerStatusActive(currentCustomerStatus)) || (!isExistingCustomer && formData.billing === 'lpo'));
       
       const initialRequestStatus = isActuallyActive ? 'pending' : 'awaiting-activation';
 
@@ -2117,8 +2119,9 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       const snap = await getDocs(q);
       if (!snap.empty) {
         const c = snap.docs[0].data();
-        setCustomerStatus(c.status || "Active");
-        if (c.status === "Active") {
+        const nextStatus = c.status || c.customerStatus || "Active";
+        setCustomerStatus(nextStatus);
+        if (isCustomerStatusActive(nextStatus)) {
           setIsAwaitingTC(false);
           // If we already created a request, update its status in the database.
           if (createdRequestId) {

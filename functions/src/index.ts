@@ -2210,7 +2210,7 @@ export const syncProspectPlusTermsAccepted = onCall({ invoker: "public", secrets
     throw new HttpsError("unauthenticated", "The function must be called while authenticated.");
   }
 
-  const { customer_id } = request.data;
+  const { customer_id, role } = request.data;
   if (!customer_id) {
     throw new HttpsError("invalid-argument", "The function must be called with a 'customer_id' argument.");
   }
@@ -2220,35 +2220,85 @@ export const syncProspectPlusTermsAccepted = onCall({ invoker: "public", secrets
     throw new HttpsError("invalid-argument", "Invalid customer_id format.");
   }
 
-  console.log(`[ProspectPlus Sync] Syncing T&C acceptance for leadId: ${leadId}`);
+  console.log(`[ProspectPlus Sync] Processing LocalMile T&C acceptance for leadId: ${leadId} (role: ${role || "customer"})`);
 
   try {
-    const payload = {
-      localMileTermsAccepted: true,
-      localMileTermsAcceptedAt: new Date().toISOString(),
-      customerStatus: "LocalMile Pending"
-    };
+    let isSigned = false;
 
-    const response = await fetch(`https://prospectplus.com.au/api/leads/${leadId}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": prospectplusApiKey.value()
-      },
-      body: JSON.stringify(payload)
-    });
+    // 1. Record T&C acceptance in ProspectPlus first (unless parent LPO role) and check if already signed
+    if (role !== "parent") {
+      const acceptRes = await fetch("https://prospectplus.com.au/api/localmile/accept-tnc", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": prospectplusApiKey.value()
+        },
+        body: JSON.stringify({ customer_id: leadId })
+      });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error("[ProspectPlus Sync] Failed to sync T&C acceptance:", errorText);
-      throw new HttpsError("internal", "Failed to sync with ProspectPlus API.");
+      if (acceptRes.ok) {
+        const acceptData = await acceptRes.json() as any;
+        isSigned = Boolean(acceptData?.isSigned);
+        console.log(`[ProspectPlus Sync] accept-tnc succeeded for ${leadId}. isSigned=${isSigned}`);
+      } else if (acceptRes.status === 404) {
+        // Fallback to legacy PATCH /api/leads/[id] if accept-tnc endpoint is not yet deployed
+        const fallbackPayload = {
+          localMileTermsAccepted: true,
+          localMileTermsAcceptedAt: new Date().toISOString(),
+          customerStatus: "LocalMile Pending"
+        };
+        const fallbackRes = await fetch(`https://prospectplus.com.au/api/leads/${leadId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": prospectplusApiKey.value()
+          },
+          body: JSON.stringify(fallbackPayload)
+        });
+        if (!fallbackRes.ok) {
+          const errorText = await fallbackRes.text();
+          console.error("[ProspectPlus Sync] Fallback T&C sync failed:", errorText);
+          throw new HttpsError("internal", "Failed to sync with ProspectPlus API.");
+        }
+      } else {
+        const errorText = await acceptRes.text();
+        console.error("[ProspectPlus Sync] Failed to sync T&C acceptance:", errorText);
+        throw new HttpsError("internal", "Failed to sync with ProspectPlus API.");
+      }
     }
 
-    console.log(`[ProspectPlus Sync] Successfully synced T&C acceptance for leadId: ${leadId}`);
-    return { success: true };
-  } catch (error) {
+    // 2. Only call NetSuite Scriptlet 2651 if the customer is NOT already signed in ProspectPlus
+    if (isSigned) {
+      console.log(`[ProspectPlus Sync] Customer ${leadId} is already signed in ProspectPlus. Skipping NetSuite Scriptlet 2651.`);
+      return { success: true, skippedNetSuite: true, isSigned: true };
+    }
+
+    const NETSUITE_API = "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2651&deploy=1&compid=1048144&ns-at=AAEJ7tMQw7tByDrNz9mBKJClYrkviPQk8RDvPIPPvfM4H6eU7vo";
+    const nsUrl = `${NETSUITE_API}&customer_id=${encodeURIComponent(leadId)}`;
+    const nsRes = await fetch(nsUrl, { method: "GET" });
+    const nsText = await nsRes.text();
+    let nsData: any = {};
+    try {
+      nsData = JSON.parse(nsText.trim());
+    } catch {
+      nsData = { _rawText: nsText };
+    }
+
+    const successStatus = nsData.success === true || nsData.success === "true" || nsData.success === 1;
+    const messageStr = typeof nsData.message === "string" ? nsData.message.toLowerCase() : "";
+    const hasSuccessMessage = messageStr.includes("status updated successfully") || messageStr.includes("success");
+
+    if (!nsRes.ok || (!successStatus && !hasSuccessMessage)) {
+      console.error("[NetSuite T&C Sync] Failed:", nsText);
+      throw new HttpsError("internal", nsData.message || "Failed to update status in NetSuite");
+    }
+
+    console.log(`[ProspectPlus Sync] Successfully synced T&C acceptance with NetSuite & ProspectPlus for leadId: ${leadId}`);
+    return { success: true, skippedNetSuite: false, isSigned: false };
+  } catch (error: any) {
+    if (error instanceof HttpsError) throw error;
     console.error("[ProspectPlus Sync] Error syncing T&C acceptance:", error);
-    throw new HttpsError("internal", "Failed to sync with ProspectPlus API.");
+    throw new HttpsError("internal", error?.message || "Failed to sync with ProspectPlus API.");
   }
 });
 

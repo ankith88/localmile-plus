@@ -13,6 +13,23 @@ const INACTIVE_STATUSES = new Set([
   'deleted',
 ]);
 
+const ACTIVE_CUSTOMER_STATUSES = new Set([
+  'active',
+  'signed',
+  'won',
+  'approved',
+  'enabled',
+]);
+
+/**
+ * Returns true if a customer status string represents an active/signed account
+ * (case-insensitive).
+ */
+export function isCustomerStatusActive(status?: string | null): boolean {
+  if (!status) return false;
+  return ACTIVE_CUSTOMER_STATUSES.has(status.toString().toLowerCase().trim());
+}
+
 export interface CompanyOption {
   id: string;
   name: string;

@@ -27,6 +27,7 @@ import { db } from '../../firebase/config';
 import { useLpo } from '../../context/LpoContext';
 import CustomSelect from '../../components/CustomSelect';
 import { getDisplayServiceName } from '../../utils/serviceHelpers';
+import { isCustomerStatusActive } from '../../utils/companyFilters';
 
 const AwaitingTCPage: React.FC = () => {
   const { parent, companyData, isAdmin, selectedParentId, setSelectedParentId, allParents, userData } = useLpo();
@@ -120,7 +121,7 @@ const AwaitingTCPage: React.FC = () => {
       
       if (!snap.empty) {
         const c = snap.docs[0].data();
-        if (c.status === "Active") {
+        if (isCustomerStatusActive(c.status || c.customerStatus)) {
           // Update the request status to pending
           await updateDoc(doc(db, 'requests', request.id), {
             status: 'pending',

@@ -18,50 +18,20 @@ const TermsAndConditionsModal: React.FC = () => {
     setError(null);
 
     try {
-      // NetSuite API call
-      const NETSUITE_API = "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2651&deploy=1&compid=1048144&ns-at=AAEJ7tMQw7tByDrNz9mBKJClYrkviPQk8RDvPIPPvfM4H6eU7vo";
       const customerId = userData.customer_id || "";
-      const url = `${NETSUITE_API}&customer_id=${encodeURIComponent(customerId)}`;
-      
-      const callNetSuite = httpsCallable(functions, 'callNetSuiteProxy');
-      const response = await callNetSuite({ url });
-      
-      let data = response.data as any;
-      console.log("NetSuite T&C Acceptance Sync:", data);
+      const syncProspectPlusTC = httpsCallable(functions, 'syncProspectPlusTermsAccepted');
+      const response = await syncProspectPlusTC({
+        customer_id: customerId,
+        role: userData?.role || 'customer',
+      });
+      const data = response.data as any;
 
-      // Handle the case where our backend had to pass back raw text
-      if (data && typeof data._rawText === 'string') {
-        try {
-          data = JSON.parse(data._rawText.trim());
-        } catch(e) {
-          // ignore
-        }
-      }
-
-      const successStatus = (data.success === true || data.success === "true" || data.success === 1);
-      const messageStr = typeof data.message === "string" ? data.message.toLowerCase() : "";
-      const hasSuccessMessage = messageStr.includes("status updated successfully") || messageStr.includes("success");
-      
-      console.log(`[NetSuite check] success: ${successStatus}, hasSuccessMessage: ${hasSuccessMessage}, raw message: ${data.message}`);
-
-      if (successStatus && hasSuccessMessage) {
-        // Sync with ProspectPlus (only if the user role is not 'parent')
-        if (userData?.role !== 'parent') {
-          try {
-            const syncProspectPlusTC = httpsCallable(functions, 'syncProspectPlusTermsAccepted');
-            await syncProspectPlusTC({ customer_id: customerId });
-          } catch (syncErr) {
-            console.error("Error syncing T&C acceptance with ProspectPlus:", syncErr);
-            throw new Error("Failed to sync Terms & Conditions acceptance with the system. Please try again.");
-          }
-        }
-
+      if (data?.success) {
         // Update user metadata in Firestore only on success
         await updateUserData({ hasAcceptedTC: true });
       } else {
-        throw new Error(data.message || "Failed to update status in NetSuite");
+        throw new Error(data?.message || "Failed to sync Terms & Conditions acceptance");
       }
-
     } catch (err) {
       console.error("Error accepting Terms & Conditions:", err);
       setError("An error occurred while accepting the Terms & Conditions. Please try again.");

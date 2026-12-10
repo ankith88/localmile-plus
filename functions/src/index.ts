@@ -22,6 +22,45 @@ setGlobalOptions({ region: "us-central1", invoker: "public" });
 // Database helper - Specify the named database if needed
 const getDB = () => getFirestore();
 
+const ALLOWED_ORIGINS = new Set([
+  "https://localmile.plus",
+  "https://localmile-plus.web.app",
+]);
+const DEFAULT_ORIGIN = "https://localmile.plus";
+
+/**
+ * Validates a client-supplied origin against the explicit allowlist.
+ * Falls back to DEFAULT_ORIGIN when missing or not allowlisted.
+ */
+function resolveAllowedOrigin(origin: unknown): string {
+  if (typeof origin === "string") {
+    const normalized = origin.trim().replace(/\/$/, "");
+    if (ALLOWED_ORIGINS.has(normalized)) {
+      return normalized;
+    }
+  }
+  return DEFAULT_ORIGIN;
+}
+
+const ACTIVATION_TOKEN_BYTES = 16; // 128-bit cryptographic token (32 hex chars)
+const MAX_ACTIVATION_ATTEMPTS = 5;
+
+function generateActivationToken(): string {
+  return crypto.randomBytes(ACTIVATION_TOKEN_BYTES).toString("hex");
+}
+
+function safeTokenEquals(expected: unknown, actual: unknown): boolean {
+  if (typeof expected !== "string" || typeof actual !== "string") {
+    return false;
+  }
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(actual, "utf8");
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
 // Secrets
 const gmailAppPassword = defineSecret("GMAIL_APP_PASSWORD");
 const netsuiteApiKey = defineSecret("NETSUITE_API_KEY");
@@ -3209,7 +3248,7 @@ export const cancelJob = onCall({
     throw new HttpsError("unauthenticated", "The function must be called while authenticated.");
   }
 
-  const { jobId, reason, notes, metadata } = request.data;
+  const { jobId, reason, notes } = request.data;
   console.log(`[Cancel Job] Data: jobId=${jobId}, reason=${reason}`);
 
   if (!jobId || !reason) {
@@ -3220,12 +3259,16 @@ export const cancelJob = onCall({
   const db = getDB();
 
   try {
-    // 1. Update Firestore & retrieve job data
+    // 1. Retrieve job data & verify caller ownership or admin role before mutating
     const jobRef = db.collection('jobs').doc(jobId);
     const jobSnap = await jobRef.get();
+    let targetRef: admin.firestore.DocumentReference;
     let jobData: any = null;
 
-    if (!jobSnap.exists) {
+    if (jobSnap.exists) {
+      targetRef = jobRef;
+      jobData = jobSnap.data() || {};
+    } else {
       // Check scheduled_jobs if not in jobs
       const schedRef = db.collection('scheduled_jobs').doc(jobId);
       const schedSnap = await schedRef.get();
@@ -3234,41 +3277,74 @@ export const cancelJob = onCall({
         throw new HttpsError("not-found", "Job not found in active jobs or schedules.");
       }
 
+      targetRef = schedRef;
       jobData = schedSnap.data() || {};
-      await schedRef.update({
-        status: 'cancelled',
-        cancellationReason: reason,
-        cancellationNotes: notes || "",
-        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
-        cancelledBy: request.auth.token.email
-      });
-    } else {
-      jobData = jobSnap.data() || {};
-      await jobRef.update({
-        status: 'cancelled',
-        cancellationReason: reason,
-        cancellationNotes: notes || "",
-        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
-        cancelledBy: request.auth.token.email
-      });
     }
 
-    // 2. Resolve Franchisee & Dispatcher recipients
+    const callerUid = request.auth.uid;
+    const callerTokenRole = request.auth.token?.role;
+    let isAdmin =
+      SUPER_ADMIN_IDS.includes(callerUid) ||
+      callerTokenRole === "admin" ||
+      callerTokenRole === "superadmin";
+
+    let callerData: any = null;
+    if (!isAdmin) {
+      const callerDoc = await db.collection("users").doc(callerUid).get();
+      callerData = callerDoc.exists ? callerDoc.data() : null;
+      const callerRole = callerData?.role;
+      if (callerRole === "admin" || callerRole === "superadmin") {
+        isAdmin = true;
+      }
+    }
+
+    if (!isAdmin) {
+      const callerCustomerId = extractStringId(callerData?.customer_id);
+      const callerParentId = extractStringId(callerData?.parent_id);
+
+      const jobCustomerIds = [
+        extractStringId(jobData.customer_id),
+        extractStringId(jobData.customer?.id),
+        extractStringId(jobData.customer?.netsuiteId),
+        extractStringId(jobData.netsuiteCustomerId),
+      ].filter((id): id is string => Boolean(id));
+      const jobParentId =
+        extractStringId(jobData.parent_id) ||
+        extractStringId(jobData.parentId);
+
+      const isUidOwner = Boolean(jobData.uid && jobData.uid === callerUid);
+      const isCustomerOwner = Boolean(callerCustomerId && jobCustomerIds.includes(callerCustomerId));
+      const isParentOwner = Boolean(callerParentId && jobParentId && callerParentId === jobParentId);
+
+      if (!isUidOwner && !isCustomerOwner && !isParentOwner) {
+        console.warn(`[Cancel Job] Permission denied for uid=${callerUid} on job=${jobId}`);
+        throw new HttpsError("permission-denied", "You do not have permission to cancel this job.");
+      }
+    }
+
+    await targetRef.update({
+      status: 'cancelled',
+      cancellationReason: reason,
+      cancellationNotes: notes || "",
+      cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+      cancelledBy: request.auth.token.email || callerUid
+    });
+
+    // 2. Resolve Franchisee & Dispatcher recipients strictly server-side
     const uid = jobData.uid;
     let customerId =
       extractStringId(jobData.customer_id) ||
       extractStringId(jobData.customer?.id) ||
-      extractStringId(metadata?.customer_id) ||
-      extractStringId(metadata?.customerId);
+      extractStringId(jobData.customer?.netsuiteId) ||
+      extractStringId(jobData.netsuiteCustomerId);
     let parentId =
       extractStringId(jobData.parent_id) ||
-      extractStringId(metadata?.parentId);
+      extractStringId(jobData.parentId);
     let companyName =
-      metadata?.companyName ||
       jobData.customer?.company ||
+      jobData.companyName ||
       "";
     let franchiseeEmail =
-      metadata?.franchiseeEmail ||
       jobData.franchiseeEmail ||
       jobData.operatorEmail ||
       "";
@@ -3330,9 +3406,9 @@ export const cancelJob = onCall({
         ? "dispatcher@mailplus.com.au"
         : undefined;
     const userEmail = request.auth.token.email || "Unknown User";
-    const displayCompany = companyName || metadata?.companyName || "Job";
-    const displayService = metadata?.serviceType || jobData.service || "";
-    const displayDate = metadata?.date || jobData.date || "";
+    const displayCompany = companyName || "Job";
+    const displayService = jobData.service || "";
+    const displayDate = jobData.date || "";
 
     const subject = `JOB CANCELLATION: [Ref: ${jobId}] ${displayCompany}`;
     const rawHtml = `
@@ -3367,10 +3443,9 @@ export const cancelJob = onCall({
     `;
 
     const taggedHtml = injectMetadataTag(rawHtml, {
-      ...metadata,
       jobId,
-      parentId: parentId || metadata?.parentId,
-      customerId: customerId || metadata?.customerId
+      parentId,
+      customerId
     });
 
     // 3. Send Email via ProspectPlus API + Nodemailer fallback
@@ -3477,10 +3552,9 @@ export const cancelJob = onCall({
       body: taggedHtml,
       type: 'sent',
       metadata: {
-        ...metadata,
         jobId,
-        parentId: parentId || metadata?.parentId,
-        customerId: customerId || metadata?.customerId,
+        parentId,
+        customerId,
         companyName: displayCompany,
         franchiseeEmail: primaryRecipient,
         reason,
@@ -3491,6 +3565,9 @@ export const cancelJob = onCall({
     return { success: true };
   } catch (error: any) {
     console.error("Error in cancelJob:", error);
+    if (error instanceof HttpsError) {
+      throw error;
+    }
     throw new HttpsError("internal", error.message);
   }
 });
@@ -3749,20 +3826,14 @@ export const requestPasswordResetHttp = onRequest({
       }
     }
 
-    // 1. Generate the reset link with auto-healing fallback for non-allowlisted domains
-    let link = "";
-    try {
-      const actionCodeSettings = {
-        url: origin ? `${origin}/signin` : 'https://localmile-plus.web.app/signin',
-        handleCodeInApp: false,
-      };
-      console.log(`[Auth] Generating password reset link for: ${email} with redirect: ${actionCodeSettings.url}`);
-      link = await admin.auth().generatePasswordResetLink(email, actionCodeSettings);
-    } catch (authErr: any) {
-      console.warn(`[Auth] Failed to generate link with actionCodeSettings (origin=${origin}):`, authErr.message);
-      console.log(`[Auth] Retrying with default Firebase Auth reset link (no actionCodeSettings)...`);
-      link = await admin.auth().generatePasswordResetLink(email);
-    }
+    // 1. Generate the reset link using a validated allowlisted origin
+    const safeOrigin = resolveAllowedOrigin(origin);
+    const actionCodeSettings = {
+      url: `${safeOrigin}/signin`,
+      handleCodeInApp: false,
+    };
+    console.log(`[Auth] Generating password reset link for: ${email} with redirect: ${actionCodeSettings.url}`);
+    let link = await admin.auth().generatePasswordResetLink(email, actionCodeSettings);
 
     // Route the user to our branded /reset-password page instead of Firebase's default /__/auth/action page
     try {
@@ -3770,10 +3841,7 @@ export const requestPasswordResetHttp = onRequest({
       const oobCode = parsedLink.searchParams.get("oobCode");
       const mode = parsedLink.searchParams.get("mode") || "resetPassword";
       if (oobCode) {
-        const appBase = (typeof origin === "string" && origin.startsWith("http"))
-          ? origin.replace(/\/$/, "")
-          : "https://localmile.plus";
-        link = `${appBase}/reset-password?mode=${encodeURIComponent(mode)}&oobCode=${encodeURIComponent(oobCode)}`;
+        link = `${safeOrigin}/reset-password?mode=${encodeURIComponent(mode)}&oobCode=${encodeURIComponent(oobCode)}`;
       }
     } catch (urlErr) {
       console.warn("[Auth] Could not rewrite reset link to /reset-password:", urlErr);
@@ -4942,7 +5010,7 @@ apiApp.post("/api/v1/accounts/provision", async (req: express.Request, res: expr
     const db = getDB();
 
     // 3. Generate Security Code
-    const securityCode = crypto.randomInt(1000, 10000).toString(); // 4-digit code
+    const securityCode = generateActivationToken();
     const expiresAt = admin.firestore.Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
     // 4. Firestore Writes (Batch)
@@ -5017,7 +5085,8 @@ apiApp.post("/api/v1/accounts/provision", async (req: express.Request, res: expr
     batch.set(tokenRef, {
       uid: uid,
       code: securityCode,
-      expiresAt: expiresAt
+      expiresAt: expiresAt,
+      failedAttempts: 0
     });
 
     await batch.commit();
@@ -5067,14 +5136,15 @@ apiApp.post("/api/v1/accounts/recreate-code", async (req: express.Request, res: 
     const uid = authUser.uid;
     const db = getDB();
 
-    const securityCode = crypto.randomInt(1000, 10000).toString(); // 4-digit code
+    const securityCode = generateActivationToken();
     const expiresAt = admin.firestore.Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
     const tokenRef = db.collection("verification_tokens").doc(uid);
     await tokenRef.set({
       uid: uid,
       code: securityCode,
-      expiresAt: expiresAt
+      expiresAt: expiresAt,
+      failedAttempts: 0
     }, { merge: true });
 
     res.status(200).send({
@@ -5970,14 +6040,15 @@ export const resendActivationCode = onCall({ invoker: "public", secrets: [prospe
       throw new HttpsError("failed-precondition", "User has no email associated.");
     }
 
-    const securityCode = crypto.randomInt(1000, 10000).toString(); // 4-digit code
+    const securityCode = generateActivationToken();
     const expiresAt = admin.firestore.Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
     const tokenRef = db.collection("verification_tokens").doc(uid);
     await tokenRef.set({
       uid: uid,
       code: securityCode,
-      expiresAt: expiresAt
+      expiresAt: expiresAt,
+      failedAttempts: 0
     }, { merge: true });
 
     const localMilePlusAuthLink = `https://localmile.plus/activate/${uid}`;
@@ -6015,27 +6086,71 @@ export const resendActivationCode = onCall({ invoker: "public", secrets: [prospe
 });
 
 export const activateAccount = onCall({ invoker: "public" }, async (request) => {
-  const { uid, code, newPassword } = request.data;
+  const { uid, code, newPassword } = request.data ?? {};
 
-  if (!uid || !code || !newPassword) {
-    throw new HttpsError("invalid-argument", "Missing required fields.");
+  if (
+    typeof uid !== "string" ||
+    !uid.trim() ||
+    uid.includes("/") ||
+    typeof code !== "string" ||
+    !code.trim() ||
+    typeof newPassword !== "string" ||
+    newPassword.length < 6
+  ) {
+    throw new HttpsError("invalid-argument", "Missing or invalid required fields.");
   }
 
+  const normalizedCode = code.trim();
   const db = getDB();
   const tokenRef = db.collection("verification_tokens").doc(uid);
-  const tokenDoc = await tokenRef.get();
 
-  if (!tokenDoc.exists) {
+  type TokenVerificationResult =
+    | { status: "not-found" }
+    | { status: "expired" }
+    | { status: "locked" }
+    | { status: "invalid" }
+    | { status: "valid" };
+
+  const verificationResult = await db.runTransaction<TokenVerificationResult>(async (tx) => {
+    const tokenDoc = await tx.get(tokenRef);
+    if (!tokenDoc.exists) {
+      return { status: "not-found" };
+    }
+
+    const tokenData = tokenDoc.data();
+    const expiresAt = tokenData?.expiresAt;
+    if (!expiresAt || typeof expiresAt.toDate !== "function" || expiresAt.toDate() < new Date()) {
+      tx.delete(tokenRef);
+      return { status: "expired" };
+    }
+
+    if (!safeTokenEquals(tokenData?.code, normalizedCode)) {
+      const currentAttempts = typeof tokenData?.failedAttempts === "number" ? tokenData.failedAttempts : 0;
+      const nextAttempts = currentAttempts + 1;
+      if (nextAttempts >= MAX_ACTIVATION_ATTEMPTS) {
+        tx.delete(tokenRef);
+        return { status: "locked" };
+      }
+      tx.update(tokenRef, { failedAttempts: nextAttempts });
+      return { status: "invalid" };
+    }
+
+    // Consume token atomically on successful verification
+    tx.delete(tokenRef);
+    return { status: "valid" };
+  });
+
+  if (verificationResult.status === "not-found") {
     throw new HttpsError("not-found", "Invalid or expired activation link.");
   }
-
-  const tokenData = tokenDoc.data();
-  if (tokenData?.code !== code) {
-    throw new HttpsError("permission-denied", "Invalid activation code.");
+  if (verificationResult.status === "expired") {
+    throw new HttpsError("deadline-exceeded", "Activation code has expired. Please request a new one.");
   }
-
-  if (tokenData?.expiresAt && tokenData?.expiresAt.toDate() < new Date()) {
-    // Expiration check disabled so security codes do not expire
+  if (verificationResult.status === "locked") {
+    throw new HttpsError("resource-exhausted", "Too many failed activation attempts. Please request a new activation code.");
+  }
+  if (verificationResult.status === "invalid") {
+    throw new HttpsError("permission-denied", "Invalid activation code.");
   }
 
   try {
@@ -6062,10 +6177,7 @@ export const activateAccount = onCall({ invoker: "public" }, async (request) => 
       }
     }
 
-    // 4. Delete token
-    await tokenRef.delete();
-
-    // 5. Generate custom token for auto-login
+    // 4. Generate custom token for auto-login
     const customToken = await admin.auth().createCustomToken(uid);
 
     return { success: true, customToken };
@@ -6169,14 +6281,15 @@ export const adminRecreateSecurityCode = onCall({ invoker: "public" }, async (re
     const uid = authUser.uid;
     const db = getDB();
 
-    const securityCode = crypto.randomInt(1000, 10000).toString(); // 4-digit code
+    const securityCode = generateActivationToken();
     const expiresAt = admin.firestore.Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
     const tokenRef = db.collection("verification_tokens").doc(uid);
     await tokenRef.set({
       uid: uid,
       code: securityCode,
-      expiresAt: expiresAt
+      expiresAt: expiresAt,
+      failedAttempts: 0
     }, { merge: true });
 
     return { success: true, securityCode, uid };
@@ -6382,18 +6495,20 @@ export const deactivateExternalUserAccount = onRequest({
     return;
   }
 
-  const apiKey = req.headers["x-api-key"] || req.headers["authorization"]?.replace("Bearer ", "");
+  const apiKey = req.headers["x-api-key"];
   let isSecretValid = false;
   try {
-    isSecretValid = Boolean(prospectplusApiKey.value()) && apiKey === prospectplusApiKey.value();
+    const expectedKey = prospectplusApiKey.value();
+    if (typeof apiKey === "string" && apiKey.length > 0 && expectedKey) {
+      const providedBuf = Buffer.from(apiKey, "utf8");
+      const expectedBuf = Buffer.from(expectedKey, "utf8");
+      isSecretValid =
+        providedBuf.length === expectedBuf.length &&
+        crypto.timingSafeEqual(providedBuf, expectedBuf);
+    }
   } catch (e) {}
 
-  const allowedKeys = [
-    "f7d8c2e1b0a943ef8215d6c7b8a90123fe456789abcd0123456789abcdef0123",
-    "454e75f843954875ccff72537d7702ba1ab6f65c"
-  ];
-
-  if (!apiKey || (!isSecretValid && !allowedKeys.includes(String(apiKey)))) {
+  if (!isSecretValid) {
     res.status(401).json({ success: false, message: "Unauthorized" });
     return;
   }
@@ -6570,7 +6685,7 @@ export const onProofUploadAccessGranted = onDocumentCreated({
     console.warn(`[onProofUploadAccessGranted] Could not fetch company name for ${companyId}:`, err);
   }
 
-  const baseUrl = (data.origin || "https://localmile.plus").toString().replace(/\/$/, "");
+  const baseUrl = resolveAllowedOrigin(data.origin);
   const signInUrl = `${baseUrl}/operator/signin`;
   const subject = `Proof Upload Access Granted — ${companyName}`;
   const htmlContent = `

@@ -68,8 +68,8 @@ const ActivateAccount: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code || code.length < 4) {
-      setError('Please enter a valid 4-digit security code.');
+    if (!code || code.trim().length < 32) {
+      setError('Please enter a valid security code.');
       return;
     }
     if (password.length < 6) {
@@ -221,16 +221,15 @@ const ActivateAccount: React.FC = () => {
           <form className="activate-form" onSubmit={handleSubmit}>
             {!urlCode && (
               <div className="input-group">
-                <label htmlFor="code">4-Digit Security Code</label>
+                <label htmlFor="code">Security Code</label>
                 <div className="input-wrapper">
                   <Key size={20} />
                   <input 
                     id="code"
                     type="text" 
-                    maxLength={4}
-                    placeholder="Enter the code sent to you"
+                    placeholder="Enter the security code sent to you"
                     value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\\D/g, ''))}
+                    onChange={(e) => setCode(e.target.value.trim())}
                     required
                   />
                 </div>

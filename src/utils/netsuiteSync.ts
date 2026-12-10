@@ -84,6 +84,7 @@ export const syncJobWithNetSuite = async (
 
     const auspostCompany = (isLpoToSite ? customer?.company : (recipient?.company || customer?.company)) || "null";
     const auspostAddress = (isLpoToSite ? customer?.address : (recipient?.address || customer?.address)) || "null";
+    const auspostAddress2 = (isLpoToSite ? customer?.suite : (recipient?.suite || customer?.suite)) || "null";
     const auspostState = (isLpoToSite ? customer?.state : (recipient?.state || customer?.state)) || "null";
     const auspostSuburb = (isLpoToSite ? customer?.suburb : (recipient?.suburb || customer?.suburb)) || "null";
     const auspostPostcode = (isLpoToSite ? customer?.postcode : (recipient?.postcode || customer?.postcode)) || "null";
@@ -114,11 +115,13 @@ export const syncJobWithNetSuite = async (
       auspost_email: auspostContact?.email || "null",
       auspost_company: auspostCompany,
       auspost_address: auspostAddress,
+      auspost_address2: auspostAddress2,
       auspost_state: auspostState,
       auspost_suburb: auspostSuburb,
       auspost_postcode: auspostPostcode,
       auspost_lat: auspostLat,
       auspost_lng: auspostLng,
+      address2: customer?.suite || "",
       is_free_job: isFreeJob.toString(),
       admin_accepted: "true",
       send_email: "false",

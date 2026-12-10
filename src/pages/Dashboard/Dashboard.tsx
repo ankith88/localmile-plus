@@ -26,7 +26,8 @@ import {
   Repeat,
   Lock,
   Building2,
-  Camera
+  Camera,
+  AlertCircle
 } from 'lucide-react';
 import LoadingScreen from '../../components/LoadingScreen';
 import SupportEmailModal from '../../components/SupportEmailModal';
@@ -61,7 +62,7 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [dateFilter, setDateFilter] = useState('');
-  const [activeTab, setActiveTab] = useState<'pending' | 'upcoming' | 'in-progress' | 'history' | 'declined'>('in-progress');
+  const [activeTab, setActiveTab] = useState<'pending' | 'expired-requests' | 'upcoming' | 'in-progress' | 'history' | 'declined' | 'cancelled'>('in-progress');
   const [serviceFilter, setServiceFilter] = useState<string | string[]>('all');
   const [statusFilter, setStatusFilter] = useState<string | string[]>('all');
   const [expandedJobIds, setExpandedJobIds] = useState<Set<string>>(new Set());
@@ -530,8 +531,8 @@ const Dashboard: React.FC = () => {
   const globalFilteredRequests = requests.filter(applyGlobalFilters);
 
   // Define source based on tab
-  const source = (activeTab === 'pending' || activeTab === 'declined') 
-    ? globalFilteredRequests 
+  const source = (activeTab === 'pending' || activeTab === 'expired-requests' || activeTab === 'declined' || activeTab === 'cancelled') 
+    ? (activeTab === 'cancelled' ? [...globalFilteredRequests, ...globalFilteredJobs] : globalFilteredRequests)
     : (activeTab === 'history' ? [...globalFilteredJobs, ...globalFilteredRequests] : (activeTab === 'upcoming' ? [...globalFilteredJobs, ...projectedJobs] : globalFilteredJobs));
 
   const filteredJobs = source.filter(j => {
@@ -539,15 +540,19 @@ const Dashboard: React.FC = () => {
     const checkTab = (tab: string) => {
       switch (tab) {
         case 'pending':
-          return (j.status === 'pending' || j.status === 'new-time-proposed' || j.status === 'awaiting-activation'); 
+          return (j.status === 'pending' || j.status === 'new-time-proposed' || j.status === 'awaiting-activation') && j.date >= today; 
+        case 'expired-requests':
+          return (j.status === 'pending' || j.status === 'new-time-proposed' || j.status === 'awaiting-activation') && j.date < today; 
         case 'in-progress':
           return j.date === today && j.status !== 'cancelled' && j.status !== 'rejected';
         case 'upcoming':
           return j.date > today && j.status !== 'cancelled' && j.status !== 'rejected';
         case 'history':
-          return j.date < today;
+          return j.date < today && j.status !== 'cancelled' && j.status !== 'rejected' && j.status !== 'pending' && j.status !== 'new-time-proposed' && j.status !== 'awaiting-activation';
         case 'declined':
-          return j.status === 'rejected' || j.status === 'cancelled';
+          return j.status === 'rejected';
+        case 'cancelled':
+          return j.status === 'cancelled';
         default:
           return false;
       }
@@ -566,7 +571,7 @@ const Dashboard: React.FC = () => {
     }
     return acc;
   }, []).sort((a, b) => {
-    return activeTab === 'history' ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date);
+    return (activeTab === 'history' || activeTab === 'expired-requests') ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date);
   });
 
   const exportJobsCSV = () => {
@@ -1170,9 +1175,14 @@ const Dashboard: React.FC = () => {
   };
 
   const getTabCount = (tabId: string) => {
-    if (tabId === 'pending') return globalFilteredRequests.filter(r => (r.status === 'pending' || r.status === 'new-time-proposed' || r.status === 'awaiting-activation')).length;
-    if (tabId === 'declined') return globalFilteredRequests.filter(r => r.status === 'rejected' || r.status === 'cancelled').length + globalFilteredJobs.filter(j => j.status === 'cancelled').length;
-    if (tabId === 'history') return [...globalFilteredJobs, ...globalFilteredRequests].filter(j => j.date < today).length;
+    if (tabId === 'pending') return globalFilteredRequests.filter(r => (r.status === 'pending' || r.status === 'new-time-proposed' || r.status === 'awaiting-activation') && r.date >= today).length;
+    if (tabId === 'expired-requests') return globalFilteredRequests.filter(r => (r.status === 'pending' || r.status === 'new-time-proposed' || r.status === 'awaiting-activation') && r.date < today).length;
+    if (tabId === 'declined') return globalFilteredRequests.filter(r => r.status === 'rejected').length;
+    if (tabId === 'cancelled') return globalFilteredRequests.filter(r => r.status === 'cancelled').length + globalFilteredJobs.filter(j => j.status === 'cancelled').length;
+    if (tabId === 'history') {
+      const isHistoryItem = (item: any) => item.date < today && item.status !== 'cancelled' && item.status !== 'rejected' && item.status !== 'pending' && item.status !== 'new-time-proposed' && item.status !== 'awaiting-activation';
+      return globalFilteredJobs.filter(isHistoryItem).length + globalFilteredRequests.filter(isHistoryItem).length;
+    }
     
     return globalFilteredJobs.filter(j => {
       if (tabId === 'in-progress') return j.date === today && j.status !== 'cancelled' && j.status !== 'rejected';
@@ -1237,7 +1247,7 @@ const Dashboard: React.FC = () => {
            <div className="stats-row">
                {[
                   { label: 'Active Jobs', value: globalFilteredJobs.filter(j => j.date === today && j.status !== 'completed' && j.status !== 'cancelled' && j.status !== 'rejected').length, icon: Calendar, color: 'var(--ink)' },
-                  { label: 'Pending Requests', value: globalFilteredRequests.filter(r => (r.status === 'pending' || r.status === 'new-time-proposed' || r.status === 'awaiting-activation')).length, icon: MessageSquare, color: 'var(--gold)' },
+                  { label: 'Pending Requests', value: globalFilteredRequests.filter(r => (r.status === 'pending' || r.status === 'new-time-proposed' || r.status === 'awaiting-activation') && r.date >= today).length, icon: MessageSquare, color: 'var(--gold)' },
                   { label: 'Completed Jobs', value: globalFilteredJobs.filter(j => j.status === 'completed').length, icon: CheckCircle2, color: 'var(--ink)' }
                ].map((stat, i) => (
                 <div key={i} className="stat-card glass">
@@ -1275,7 +1285,9 @@ const Dashboard: React.FC = () => {
                     { id: 'in-progress', label: 'Active Today' },
                     { id: 'upcoming', label: 'Future One-Off' },
                     { id: 'history', label: 'History' },
+                    { id: 'expired-requests', label: 'Expired Requests' },
                     { id: 'declined', label: 'Declined' },
+                    { id: 'cancelled', label: 'Cancelled' },
                     { id: 'recurring', label: 'Recurring Schedules' }
                   ].map(tab => (
                     <option key={tab.id} value={tab.id}>
@@ -1514,7 +1526,7 @@ const Dashboard: React.FC = () => {
                           </button>
                         </>
                       )}
-                      {activeTab !== 'pending' && (
+                      {activeTab !== 'pending' && activeTab !== 'expired-requests' && (
                         <button 
                           onClick={handleBulkNetSuiteSync}
                           disabled={isBulkSyncing || isBulkDeleting}
@@ -1577,7 +1589,9 @@ const Dashboard: React.FC = () => {
                     { id: 'recurring', label: 'Recurring Schedules', icon: Repeat, external: true },
                     { type: 'separator' },
                     { id: 'history', label: 'History', icon: RotateCcw },
+                    { id: 'expired-requests', label: 'Expired Requests', icon: AlertCircle },
                     { id: 'declined', label: 'Declined', icon: XCircle },
+                    { id: 'cancelled', label: 'Cancelled', icon: XCircle },
                   ].map((tab: any, idx) => (
                     tab.type === 'separator' ? (
                       <div key={`sep-${idx}`} className="sidebar-separator" />
@@ -1794,12 +1808,14 @@ const Dashboard: React.FC = () => {
                                     </div>
                                     <div className="header-meta-group">
                                       <div className={`status-tag status-${
-                                        (activeTab === 'history' && job.date < today && job.status === 'pending') ? 'not-accepted' :
+                                        ((activeTab === 'history' || activeTab === 'expired-requests') && job.date < today && (job.status === 'pending' || job.status === 'new-time-proposed' || job.status === 'awaiting-activation')) ? 'not-accepted' :
                                         (activeTab === 'history' && job.date < today && (job.status === 'accepted' || job.status === 'scheduled')) ? 'unperformed' :
                                         job.status
                                       }`}>
-                                         {activeTab === 'history' && job.date < today && job.status === 'pending' ? 'Not Accepted' :
+                                         {(activeTab === 'history' || activeTab === 'expired-requests') && job.date < today && (job.status === 'pending' || job.status === 'new-time-proposed' || job.status === 'awaiting-activation') ? 'Not Accepted' :
                                           activeTab === 'history' && job.date < today && (job.status === 'accepted' || job.status === 'scheduled') ? 'Unperformed' :
+                                          job.status === 'new-time-proposed' ? 'Time Proposed' :
+                                          job.status === 'awaiting-activation' ? 'Awaiting Activation' :
                                           job.status}
                                       </div>
                                       <div className="expand-icon">
@@ -1830,7 +1846,7 @@ const Dashboard: React.FC = () => {
                                             </div>
                                             <div className="stop-action-group">
                                               <div className={`stop-status-pill ${stop.status}`}>{stop.status}</div>
-                                              {stop.status !== 'completed' && (activeTab !== 'pending') && userData?.role !== 'customer' && userData?.role !== 'parent' && (
+                                              {stop.status !== 'completed' && (activeTab !== 'pending' && activeTab !== 'expired-requests') && userData?.role !== 'customer' && userData?.role !== 'parent' && (
                                                 <button 
                                                   className="btn-complete-stop"
                                                   onClick={() => handleUpdateStopStatus(job.id, stop.originalIndex, 'completed')}
@@ -1981,7 +1997,7 @@ const Dashboard: React.FC = () => {
                                       <span>{job.billing}</span>
                                    </div>
                                    )}
-                                   {isAdmin && activeTab !== 'pending' && (
+                                   {isAdmin && activeTab !== 'pending' && activeTab !== 'expired-requests' && (
                                      job.syncedWithNetSuite === true ? (
                                        <div 
                                          className="meta-pill synced-pill" 
@@ -2109,7 +2125,14 @@ const Dashboard: React.FC = () => {
                                 </div>
 
                                  <div className="card-actions">
-                                      {userData?.role === 'parent' ? (
+                                      {activeTab === 'expired-requests' ? (
+                                        <div className="messaging-group">
+                                          <button className="btn-primary-glass mini-chat" onClick={() => handleRebook(job)}>
+                                             <RotateCcw size={16} />
+                                             <span>REBOOK</span>
+                                          </button>
+                                        </div>
+                                      ) : userData?.role === 'parent' ? (
                                         <div className="messaging-group">
                                           <button className="btn-primary-glass mini-chat" onClick={() => handleFranchiseeContact(job)}>
                                              <Mail size={16} />
@@ -2152,7 +2175,7 @@ const Dashboard: React.FC = () => {
                                       )}
 
                                        {/* Admin POD button */}
-                                       {isAdmin && (
+                                       {isAdmin && activeTab !== 'expired-requests' && (
                                          <button 
                                            className="btn-primary-glass mini-chat" 
                                            onClick={() => handleOpenPod(job)}
@@ -2187,6 +2210,7 @@ const Dashboard: React.FC = () => {
                                          </button>
                                        )}
                                      
+                                    {activeTab !== 'expired-requests' && (
                                     <div className="overflow-menu">
                                        <div className="menu-trigger">
                                           <MoreHorizontal size={18} />
@@ -2248,6 +2272,7 @@ const Dashboard: React.FC = () => {
                                           </div>
                                        </div>
                                     </div>
+                                    )}
                                  </div>
                              </div>
                           </div>

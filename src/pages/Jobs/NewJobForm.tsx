@@ -42,6 +42,7 @@ interface JobData {
     email: string;
     phone: string;
     address: string;
+    suite?: string;
     suburb: string;
     state: string;
     postcode: string;
@@ -301,6 +302,7 @@ const NewJobForm: React.FC = () => {
     email: '',
     phone: '',
     address: '',
+    suite: '',
     suburb: '',
     state: '',
     postcode: '',
@@ -409,6 +411,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       email: '',
       phone: '',
       address: '',
+      suite: '',
       suburb: '',
       state: '',
       postcode: '',
@@ -572,6 +575,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       setFormData(prev => {
         const companyName = companyData?.companyName || customer?.name || prev.customer.company;
         const address = companyData?.address1 || companyData?.street || customer?.address || prev.customer.address;
+        const suite = (companyData as any)?.address2 || (companyData as any)?.suite || (customer as any)?.suite || prev.customer.suite || '';
         const suburb = companyData?.city || customer?.suburb || prev.customer.suburb;
         const state = companyData?.state || customer?.state || prev.customer.state;
         const postcode = companyData?.zip || customer?.postcode || prev.customer.postcode;
@@ -586,6 +590,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
             email: companyData?.customerServiceEmail || customer?.email || prev.customer.email,
             phone: companyData?.customerPhone || customer?.mobile || prev.customer.phone,
             address: address,
+            suite: suite,
             suburb: suburb,
             state: state,
             postcode: postcode,
@@ -772,6 +777,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
           return addr1 || street || (typeof c.address === 'string' && c.address !== '[object Object]' ? c.address : '') || '';
         })(),
         suburb: c.city || c.suburb || c.address?.suburb || '',
+        suite: c.address2 || c.addressLine2 || c.suite || (typeof c.address === 'object' ? (c.address?.suite || c.address?.address2) : '') || '',
         state: c.state || c.address?.state || '',
         postcode: c.zip || c.postcode || c.address?.postcode || '',
         instructions: c.instructions || '',
@@ -975,6 +981,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       email: c.email || '',
       phone: c.phone || '',
       address: c.address1 || c.address?.street || c.address || '',
+      suite: c.address2 || c.suite || c.address?.suite || '',
       suburb: c.city || c.address?.suburb || c.suburb || '',
       state: c.state || c.address?.state || c.state || '',
       postcode: c.zip || c.address?.postcode || c.postcode || '',
@@ -1236,6 +1243,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
       fields: ['address_components', 'geometry', 'formatted_phone_number']
     }, (place, status) => {
       if (status === google.maps.places.PlacesServiceStatus.OK && place) {
+        let subpremise = '';
         let streetNumber = '';
         let route = '';
         let suburb = '';
@@ -1244,6 +1252,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
 
         place.address_components?.forEach(component => {
           const types = component.types;
+          if (types.includes('subpremise')) subpremise = component.long_name;
           if (types.includes('street_number')) streetNumber = component.long_name;
           if (types.includes('route')) route = component.long_name;
           if (types.includes('locality')) suburb = component.long_name;
@@ -1275,6 +1284,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
             ...prev,
             company: isAusPost ? (prediction.structured_formatting?.main_text || place.name || 'Australia Post') : prev.company,
             address: fullStreet,
+            suite: subpremise || prev.suite || '',
             suburb: suburb,
             state: state,
             postcode: postcode,
@@ -1301,6 +1311,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
               ...prev.customer,
               company: isAusPost ? (prediction.structured_formatting?.main_text || place.name || 'Australia Post') : prev.customer.company,
               address: fullStreet,
+              suite: subpremise || prev.customer.suite || '',
               suburb: suburb,
               state: state,
               postcode: postcode,
@@ -1319,6 +1330,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
     const customerLoc = {
       name: data.customer.company,
       address: data.customer.address,
+      suite: data.customer.suite || '',
       suburb: data.customer.suburb,
       state: data.customer.state,
       postcode: data.customer.postcode,
@@ -1329,6 +1341,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
     const otherLoc = {
       name: recipientData.company,
       address: recipientData.address,
+      suite: recipientData.suite || '',
       suburb: recipientData.suburb,
       state: recipientData.state,
       postcode: recipientData.postcode,
@@ -1357,6 +1370,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
     const parentLoc = {
       name: pData?.name || pData?.companyName || pData?.company || '',
       address: getParentStreetAddress(pData),
+      suite: pData?.address2 || pData?.suite || '',
       suburb: pData?.city || pData?.location || pData?.suburb || pData?.zipCity || '',
       state: pData?.state || pData?.province || 'NSW',
       postcode: pData?.zip || pData?.postcode || '',
@@ -1376,27 +1390,27 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
     if (userData?.role === 'customer') {
       if (independentServiceType === 'outbound') {
         stops.push(
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Recipient', locationName: otherLoc.name, address: otherLoc.address, suburb: otherLoc.suburb, state: otherLoc.state, postcode: otherLoc.postcode, lat: otherLoc.lat, lng: otherLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Recipient', locationName: otherLoc.name, address: otherLoc.address, suite: otherLoc.suite, suburb: otherLoc.suburb, state: otherLoc.state, postcode: otherLoc.postcode, lat: otherLoc.lat, lng: otherLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else {
         stops.push(
-          { type: 'pickup', label: 'Pickup Sender', locationName: otherLoc.name, address: otherLoc.address, suburb: otherLoc.suburb, state: otherLoc.state, postcode: otherLoc.postcode, lat: otherLoc.lat, lng: otherLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Sender', locationName: otherLoc.name, address: otherLoc.address, suite: otherLoc.suite, suburb: otherLoc.suburb, state: otherLoc.state, postcode: otherLoc.postcode, lat: otherLoc.lat, lng: otherLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       }
     } else if (isParentRole) {
       if (isH2H) {
         // IM-to-Site: Pickup at Parent (IM), Deliver to Subcustomer (Site)
         stops.push(
-          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else if (isH2H2 || isPMPO) {
         // Site-to-IM / PMPO: Pickup at Subcustomer (Site), Deliver to Parent Company (IM)
         stops.push(
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else if (isAMPO) {
         const partnerLocName = (data.customer as any).billingPartnerLocation || (data.customer as any).billingAddresses?.[0]?.partnerLocation;
@@ -1416,27 +1430,27 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
         );
       } else if (isRoundTrip) {
         stops.push(
-          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null },
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 3, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 4, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null },
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 3, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 4, status: 'pending', appJobId: null }
         );
       } else {
         stops.push(
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       }
     } else {
       if (isH2H) {
         stops.push(
-          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else if (isH2H2 || isPMPO) {
         stops.push(
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else if (isAMPO) {
         const partnerLocName = (data.customer as any).billingPartnerLocation || (data.customer as any).billingAddresses?.[0]?.partnerLocation;
@@ -1451,19 +1465,19 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
         };
         stops.push(
           { type: 'pickup', label: 'Pickup PO Box', locationName: poBoxLoc.name, address: poBoxLoc.address, suburb: poBoxLoc.suburb, state: poBoxLoc.state, postcode: poBoxLoc.postcode, lat: poBoxLoc.lat, lng: poBoxLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       } else if (isRoundTrip) {
         stops.push(
-          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null },
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 3, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 4, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 2, status: 'pending', appJobId: null },
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 3, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 4, status: 'pending', appJobId: null }
         );
       } else {
         stops.push(
-          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
-          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
+          { type: 'pickup', label: 'Pickup Site', locationName: customerLoc.name, address: customerLoc.address, suite: customerLoc.suite, suburb: customerLoc.suburb, state: customerLoc.state, postcode: customerLoc.postcode, lat: customerLoc.lat, lng: customerLoc.lng, sequence: 1, status: 'pending', appJobId: null },
+          { type: 'delivery', label: 'Delivery Parent', locationName: parentLoc.name, address: parentLoc.address, suite: parentLoc.suite, suburb: parentLoc.suburb, state: parentLoc.state, postcode: parentLoc.postcode, lat: parentLoc.lat, lng: parentLoc.lng, sequence: 2, status: 'pending', appJobId: null }
         );
       }
     }
@@ -1578,6 +1592,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
             email: formData.customer.email,
             phone: formData.customer.phone,
             address: formData.customer.address,
+            address2: formData.customer.suite || "",
             suburb: formData.customer.suburb,
             state: formData.customer.state,
             postcode: formData.customer.postcode,
@@ -1963,6 +1978,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                 phone: recipientData.phone,
                 address: {
                   street: recipientData.address,
+                  suite: recipientData.suite || '',
                   suburb: recipientData.suburb,
                   state: recipientData.state,
                   postcode: recipientData.postcode
@@ -1983,6 +1999,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                 phone: recipientData.phone,
                 address: {
                   street: recipientData.address,
+                  suite: recipientData.suite || '',
                   suburb: recipientData.suburb,
                   state: recipientData.state,
                   postcode: recipientData.postcode
@@ -2034,11 +2051,13 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                 auspost_email: cleanData.auspostContact?.email || "null",
                 auspost_company: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.company : recipientData?.company) || "null",
                 auspost_address: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.address : recipientData?.address) || "null",
+                auspost_address2: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.suite : recipientData?.suite) || "null",
                 auspost_state: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.state : recipientData?.state) || "null",
                 auspost_suburb: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.suburb : recipientData?.suburb) || "null",
                 auspost_postcode: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.postcode : recipientData?.postcode) || "null",
                 auspost_lat: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.coordinates?.lat : recipientData?.coordinates?.lat)?.toString() || "null",
                 auspost_lng: (finalService === 'lpo-to-site' || finalService === 'australia post-to-site' ? formData.customer?.coordinates?.lng : recipientData?.coordinates?.lng)?.toString() || "null",
+                address2: formData.customer?.suite || "",
                 is_free_job: isFreeJob.toString()
               });
 
@@ -2353,7 +2372,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                                 <div className="locked-address-display compact">
                                   <strong>{formData.customer.company}</strong>
                                   <div className="inline-address">
-                                    <p>{formData.customer.address},</p>
+                                    <p>{formData.customer.suite ? `${formData.customer.suite}, ` : ''}{formData.customer.address},</p>
                                     <span className="address-bottom">{formData.customer.suburb} {formData.customer.state} {formData.customer.postcode}</span>
                                   </div>
                                 </div>
@@ -2438,6 +2457,16 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                                     </div>
                                   )}
                                   
+                                  <div className="minimal-input-row extra-fields">
+                                    <input
+                                      type="text"
+                                      placeholder="Unit / Level / Suite (Optional)"
+                                      className="transparent-input bottom-border"
+                                      value={recipientData.suite || ''}
+                                      onChange={(e) => setRecipientData({...recipientData, suite: e.target.value})}
+                                    />
+                                  </div>
+
                                   <div className="minimal-input-row extra-fields read-only-fields">
                                     <input type="text" placeholder="Suburb" className="transparent-input bottom-border no-icon" value={recipientData.suburb || ''} readOnly />
                                     <input type="text" placeholder="State" className="transparent-input bottom-border no-icon" value={recipientData.state || ''} readOnly />
@@ -2497,7 +2526,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                                 <div className="locked-address-display compact">
                                   <strong>{formData.customer.company}</strong>
                                   <div className="inline-address">
-                                    <p>{formData.customer.address},</p>
+                                    <p>{formData.customer.suite ? `${formData.customer.suite}, ` : ''}{formData.customer.address},</p>
                                     <span className="address-bottom">{formData.customer.suburb} {formData.customer.state} {formData.customer.postcode}</span>
                                   </div>
                                 </div>
@@ -2582,6 +2611,16 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                                     </div>
                                   )}
                                   
+                                  <div className="minimal-input-row extra-fields">
+                                    <input
+                                      type="text"
+                                      placeholder="Unit / Level / Suite (Optional)"
+                                      className="transparent-input bottom-border"
+                                      value={recipientData.suite || ''}
+                                      onChange={(e) => setRecipientData({...recipientData, suite: e.target.value})}
+                                    />
+                                  </div>
+
                                   <div className="minimal-input-row extra-fields read-only-fields">
                                     <input type="text" placeholder="Suburb" className="transparent-input bottom-border no-icon" value={recipientData.suburb || ''} readOnly />
                                     <input type="text" placeholder="State" className="transparent-input bottom-border no-icon" value={recipientData.state || ''} readOnly />
@@ -2816,7 +2855,7 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                               ? `${pAddr1} ${pStreet}`.trim()
                               : (pAddr1 || pStreet || (typeof (pEntity as any)?.address === 'string' && (pEntity as any)?.address !== '[object Object]' ? (pEntity as any)?.address : '') || '');
                             const parentLocStr = `${pStreetFull}, ${(pEntity as any)?.city || (pEntity as any)?.location || (pEntity as any)?.suburb || ''} ${(pEntity as any)?.state || ''} ${(pEntity as any)?.zip || (pEntity as any)?.postcode || ''}`.replace(/^,\s*/, '').trim();
-                            const customerLocStr = `${formData.customer.address || ''}, ${formData.customer.suburb || ''} ${formData.customer.state || ''} ${formData.customer.postcode || ''}`.trim();
+                            const customerLocStr = `${formData.customer.suite ? `${formData.customer.suite}, ` : ''}${formData.customer.address || ''}, ${formData.customer.suburb || ''} ${formData.customer.state || ''} ${formData.customer.postcode || ''}`.trim();
                             const partnerLocStr = (formData.customer as any).billingPartnerLocation || '';
                             const rawPoBoxStr = `${formData.customer.billingAddress1 || formData.customer.billingStreet || ''}, ${formData.customer.billingCity || ''} ${formData.customer.billingState || ''} ${formData.customer.billingZip || ''}`.trim();
                             const poBoxStr = partnerLocStr
@@ -2940,6 +2979,19 @@ Please create/add the new PO Box address details for ${subcustomerName} in NetSu
                             ))}
                           </div>
                         )}
+                      </div>
+
+                      <div className="input-pill full">
+                        <Building2 size={18} />
+                        <input 
+                          type="text" 
+                          placeholder="Unit / Level / Suite (Optional)"
+                          value={formData.customer.suite || ''}
+                          onChange={(e) => setFormData(prev => ({
+                            ...prev,
+                            customer: { ...prev.customer, suite: e.target.value }
+                          }))}
+                        />
                       </div>
 
                       <div className="input-pill read-only">

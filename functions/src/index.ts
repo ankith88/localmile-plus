@@ -558,6 +558,7 @@ export const onJobCreated = onDocumentCreated({
             let companyName = afterData.customer?.company || userData?.company || compData?.companyName || compData?.name || "Valued Customer";
             let contactName = `${afterData.customer?.firstName || userData?.first_name || ''} ${afterData.customer?.lastName || userData?.last_name || ''}`.trim() || "Customer";
             let contactEmail = afterData.customer?.email || userData?.email || "";
+            let contactPhone = afterData.customer?.phone || afterData.customer?.mobile || userData?.mobile || userData?.phone || compData?.customerPhone || compData?.phone || "";
 
             if (compData) {
               companyName = compData.companyName || compData.name || companyName;
@@ -699,6 +700,10 @@ export const onJobCreated = onDocumentCreated({
                   ${contactEmail ? `<tr>
                     <td style="padding: 6px 0; color: #718096; font-weight: 500;">Contact Email:</td>
                     <td style="padding: 6px 0; color: #095c7b;">${contactEmail}</td>
+                  </tr>` : ''}
+                  ${contactPhone ? `<tr>
+                    <td style="padding: 6px 0; color: #718096; font-weight: 500;">Contact Phone:</td>
+                    <td style="padding: 6px 0; font-weight: 500; color: #2d3748;">${contactPhone}</td>
                   </tr>` : ''}
                   <tr>
                     <td style="padding: 6px 0; color: #718096; font-weight: 500;">Job Reference:</td>
